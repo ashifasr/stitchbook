@@ -1,0 +1,22 @@
+{
+  "id": "/packing",
+  "name": "Stitchbook · Packing & Delivery",
+  "short_name": "Packing",
+  "start_url": "/packing",
+  "scope": "/packing",
+  "display": "standalone",
+  "background_color": "#f5f7fa",
+  "theme_color": "#1d7951",
+  "icons": [
+    {
+      "src": "/packing-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/packing-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

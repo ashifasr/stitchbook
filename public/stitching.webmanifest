@@ -1,0 +1,22 @@
+{
+  "id": "/stitching",
+  "name": "Stitchbook · Stitching & Finishing",
+  "short_name": "Stitching",
+  "start_url": "/stitching",
+  "scope": "/stitching",
+  "display": "standalone",
+  "background_color": "#f5f7fa",
+  "theme_color": "#6551b9",
+  "icons": [
+    {
+      "src": "/stitching-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/stitching-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

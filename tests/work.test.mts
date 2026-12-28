@@ -1,0 +1,143 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {blankContact,wageForWork,wageMatches,pay,workerDirectory,byWorker,backupSchema,canRetry,changeBook,csv,examples,filterWork,requestSchema,staffSchema,workQuantity,workTotals,workTypes,type Book,type Work} from "../app/model";
+import {plan,permitted,project,type Access} from "../db/policy";
+const today="2026-12-27",at="2026-12-26T19:30:00.000Z";
+const employee:Access={owner:"unit",subject:"alice-id",email:"alice@example.com",actor:"Fathima",role:"employees"};
+const second:Access={...employee,email:"staff@example.com",subject:"second-id",role:"stitching"};
+const owner:Access={...employee,subject:"unit",role:"owner",actor:"Owner"};
+const entry:Work={kind:"Work",id:"work-1",name:"Fathima",date:today,pieces:30,workType:"Body",workerId:employee.subject};
+const base:Book={revision:8,samples:false,entries:[...examples(today).entries,entry,{...entry,id:"work-2",workerId:second.subject,pieces:40}],events:[{revision:8,area:"owner",description:"Confidential",actor:"Owner",at}]};
+const work=(book:Book)=>book.entries.filter(r=>r.kind==="Work");
+
+test("all six work choices and valid positive whole quantities are required",()=>{
+ const valid=(patch:object)=>requestSchema.safeParse({revision:8,change:{type:"save",row:{...entry,...patch}}}).success;
+ assert.deepEqual(workTypes,["Body","Full Body","Collar+Cuff","Pant","Ladies Dress","Other"]);
+ for(const workType of workTypes)assert.ok(valid({workType}));
+ for(const pieces of [null,0,-1,1.5,10000000,"4"])assert.ok(!valid({pieces}));
+ for(const workType of [null,"","Body+","Packing"])assert.ok(!valid({workType}));
+ assert.ok(!valid({date:"2026-02-31"}));
+ assert.ok(staffSchema.safeParse({email:employee.email,name:employee.actor,area:"employees"}).success);
+ assert.ok(!plan(employee,"employees",base,{type:"save",row:{...entry,date:"2026-12-28"}},at));
+ assert.ok(plan(employee,"employees",base,{type:"save",row:entry},at));
+});
+test("same-name accounts see only their records and cannot forge identity or change another person's work",()=>{
+ assert.ok(permitted(second,"employees"));
+ assert.ok(!permitted(employee,"orders")&&!permitted(employee,"stitching")&&!permitted(employee,"owner")&&!permitted(employee,"packing"));
+ const mine=project(base,"employees",employee),theirs=project(base,"employees",second);
+ assert.deepEqual(mine.entries,[entry]);
+ assert.equal(mine.events,undefined);
+ assert.equal(theirs.entries.length,1);
+ assert.equal(theirs.entries[0].id,"work-2");
+ assert.ok(!project(base,"stitching",second).entries.some(row=>row.kind==="Work"));
+ assert.ok(!plan(second,"employees",base,{type:"delete",id:entry.id},at));
+ assert.ok(!plan(second,"employees",base,{type:"save",row:{...entry,workerId:second.subject}},at));
+ assert.ok(!plan(employee,"employees",base,{type:"save",row:base.entries.find(r=>r.kind==="Wages")!},at));
+ assert.ok(!plan(employee,"employees",base,{type:"step",id:base.entries[0].id,stage:"Delivered"},at));
+ assert.ok(!plan(employee,"employees",base,{type:"replace",data:{entries:[],samples:false}},at));
+ const added=plan(employee,"employees",base,{type:"save",row:{...entry,id:"new",name:"Another",workerId:"second-id",updatedAt:"2001-01-01T10:00:00Z"}},at)!;
+ assert.ok(added);
+ const updated=changeBook(base,added.mutation);
+ assert.deepEqual(updated.entries[0],{...entry,id:"new",updatedAt:at});
+ assert.equal(added.event.actor,"Fathima");
+ assert.equal(added.event.area,"employees");
+ assert.match(added.event.description,/Body · 30 pcs · 27 Dec 2026/);
+ assert.equal(project(updated,"employees",owner).entries.length,0);
+ assert.deepEqual(updated.entries.slice(1),base.entries);
+ assert.equal(project(updated,"employees",second).entries.length,1);
+});
+test("multiple tasks, daily history, employee breakdown, filters, CSV and backup",()=>{
+ const tasks:Work[]=[...work(base),{...entry,id:"3",workType:"Collar+Cuff",pieces:12},{...entry,id:"4",workType:"Ladies Dress",date:"2026-12-26",pieces:7}];
+ const daily=filterWork(tasks,"Daily",today,"","");
+ assert.equal(workQuantity(daily),82);
+ assert.equal(workQuantity(filterWork(tasks,"Weekly",today,"","")),89);
+ assert.equal(workQuantity(filterWork(tasks,"Monthly",today,"fathima","Collar+Cuff")),12);
+ assert.equal(workQuantity(filterWork(tasks,"Daily",today,"dress","")),0);
+ const groups=workTotals(daily);
+ assert.equal(groups.length,2);
+ assert.equal(groups[0].pieces,42);
+ assert.equal(groups[0].types.get("Body"),30);
+ assert.equal(groups[0].types.get("Collar+Cuff"),12);
+ const sheet=csv("Work",tasks);
+ assert.match(sheet,/Collar\+Cuff/);
+ assert.ok(!sheet.includes("alice-id"));
+ const data={entries:tasks,samples:false};
+ assert.deepEqual(backupSchema.parse(JSON.parse(JSON.stringify({app:"Stitchbook",version:1,data}))).data,data);
+});
+test("edits and deletes preserve account boundaries and concurrent changes",()=>{
+ const changed={...entry,pieces:22,workType:"Pant" as const};
+ const update=plan(employee,"employees",base,{type:"save",row:changed},at)!;
+ const next=changeBook(base,update.mutation);
+ const mine=project(next,"employees",employee);
+ assert.deepEqual(mine.entries,[{...changed,updatedAt:at}]);
+ const del={type:"delete" as const,id:entry.id};
+ assert.ok(!canRetry(base,next,del));
+ const remove=plan(employee,"employees",next,del,at)!;
+ assert.ok(remove.event.description.includes("Pant"));
+ assert.equal(project(changeBook(next,remove.mutation),"employees",employee).entries.length,0);
+ assert.ok(!permitted(owner,"employees"));
+ for(const area of ["employees","owner"] as const){
+  assert.equal(plan(owner,area,base,{type:"delete",id:entry.id},at),null);
+  assert.equal(plan(owner,area,base,{type:"save",row:changed},at),null);
+  assert.equal(plan(owner,area,base,{type:"save",row:{...entry,id:"manual"}},at),null);
+ }
+ const backup=plan(owner,"owner",base,{type:"replace",data:{samples:false,entries:[changed]}},at)!;
+ assert.deepEqual(work(changeBook(base,backup.mutation)),work(base));
+});
+
+test("employee submission flows into the owner's wage calculation once",()=>{
+ const submitted=plan(employee,"employees",base,{type:"save",row:{...entry,id:"work-17",pieces:17}},at)!;
+ const updated=changeBook(base,submitted.mutation);
+ const upload=work(project(updated,"owner",owner))[0];
+ const wage=wageForWork(upload,12.50,"wage");
+ assert.equal(pay(wage),21250);
+ assert.ok(wageMatches(wage,upload));
+ assert.ok(!plan(employee,"employees",updated,{type:"save",row:wage},at));
+ const paid=changeBook(updated,plan(owner,"owner",updated,{type:"save",row:wage},at)!.mutation);
+ assert.ok(!plan(owner,"owner",paid,{type:"save",row:{...wage,id:"duplicate"}},at));
+ assert.ok(!plan(owner,"owner",paid,{type:"save",row:{...wage,pieces:5}},at));
+ assert.ok(plan(owner,"owner",paid,{type:"save",row:{...wage,rate:14}},at));
+ assert.ok(!project(paid,"employees",employee).entries.some(e=>e.kind==="Wages"));
+});
+test("work corrections require wage review and cannot add a second wage",()=>{
+ const wage=wageForWork(entry,7,"paid");
+ const paid=changeBook(base,plan(owner,"owner",base,{type:"save",row:wage},at)!.mutation);
+ const fix={...entry,pieces:11,workType:"Other" as const,other:"Pocket"};
+ const updated=changeBook(paid,plan(employee,"employees",paid,{type:"save",row:fix},at)!.mutation);
+ assert.ok(!wageMatches(wage,fix));
+ assert.ok(!plan(owner,"owner",updated,{type:"save",row:wage},at));
+ assert.ok(!plan(owner,"owner",updated,{type:"save",row:wageForWork(fix,7,"duplicate")},at));
+ const reviewed=changeBook(updated,plan(owner,"owner",updated,{type:"save",row:wageForWork(fix,7,wage.id)},at)!.mutation);
+ const line=reviewed.entries.find(e=>e.id==="paid")!;
+ assert.ok(line.kind==="Wages"&&pay(line)===7700&&wageMatches(line,fix));
+ assert.equal(reviewed.entries.filter(e=>e.kind==="Wages"&&e.source?.id===fix.id).length,1);
+});
+test("owner-only worker details link existing wages and removing details preserves wages",()=>{
+ const wage=wageForWork(entry,10,"wage");
+ const profile={...blankContact,name:entry.name,id:"worker",kind:"Workers" as const,rate:10};
+ const book={...base,entries:[entry,wage]};
+ const full=changeBook(book,plan(owner,"owner",book,{type:"save",row:profile},at)!.mutation);
+ const summary=workerDirectory(full).find(w=>w.name===entry.name)!;
+ assert.equal(summary.paise,30000);
+ assert.equal(summary.profile?.rate,10);
+ assert.ok(!plan(owner,"owner",full,{type:"save",row:{...profile,id:"another"}},at));
+ for(const area of ["orders","stitching","packing","employees"] as const)assert.ok(!project(full,area,employee).entries.some(e=>e.kind==="Workers"));
+ const removed=changeBook(full,plan(owner,"owner",full,{type:"delete",id:profile.id},at)!.mutation);
+ assert.equal(workerDirectory(removed).find(w=>w.name===entry.name)!.paise,30000);
+});
+
+test("same-name employees have separate wages, export labels and directory totals",()=>{
+ const payments=work(base).map((e,i)=>wageForWork(e,10,"wage-"+i));
+ const rows=byWorker(payments),profiles=workerDirectory({...base,entries:[...work(base),...payments]});
+ assert.equal(rows.length,2);
+ assert.deepEqual(rows.map(w=>w.paise).sort(),[30000,40000]);
+ assert.ok(rows.every(w=>w.name.startsWith(entry.name+" #")));
+ assert.notEqual(rows[0].name,rows[1].name);
+ assert.deepEqual(rows.map(w=>w.name),profiles.map(w=>w.name));
+ assert.deepEqual(profiles.map(w=>w.paise),rows.map(w=>w.paise));
+ const profile={...blankContact,name:profiles[0].name,id:"worker",kind:"Workers" as const,rate:10};
+ const next=workerDirectory({...base,entries:[...work(base),...payments,profile]});
+ assert.equal(next.length,2);
+ assert.equal(next[0].profile?.id,"worker");
+ assert.equal(next[1].profile,null);
+});
