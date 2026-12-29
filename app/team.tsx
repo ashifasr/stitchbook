@@ -85,7 +85,7 @@ export function Team({close}:{close:()=>void}){
    {!!filtered.length&&<button className="export-csv people-export" onClick={exportList}><Download size={17}/>Export CSV</button>}
    {busy?<p role="status" className="hint"><LoaderCircle className="spin" size={17}/> Loading members…</p>:
     error?<button className="secondary" onClick={()=>sync()}>Retry</button>:
-    !members.length?<div className="team-empty"><UsersRound size={31}/><b>No team members yet</b><p className="hint">Employees appear here when they sign up. You can also assign an app using their sign-in email.</p></div>:
+    !members.length?<div className="team-empty"><UsersRound size={31}/><b>No team members yet</b><p className="hint">{process.env.NEXT_PUBLIC_STITCHBOOK_HOST==="netlify"?"Add each employee’s sign-in email and assign an app so they can join your unit.":"Employees appear here when they sign up. You can also assign an app using their sign-in email."}</p></div>:
     !filtered.length?<div className="team-empty"><b>No matching members</b><button className="secondary" onClick={()=>search("")}>Clear search</button></div>:
     <ul className="team-list">{filtered.map(m=><li key={m.email}>
      <Person member={m}/>

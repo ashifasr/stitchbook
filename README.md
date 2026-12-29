@@ -4,6 +4,10 @@ Stitchbook helps one garment unit track orders from cutting to delivery. Staff c
 
 This repository contains the version 5 production features, the Android app and the version 6 website verification file. The production database, employee accounts and hosting project ID are excluded. A fresh checkout uses its own local database.
 
+## Netlify
+
+The [Netlify deployment guide](hosting/README.md) covers the independent web build, verified email sign-in and one-time transfer of the shop. Deploying this branch alone leaves the shop closed until the records have been imported and verified. Keep using the current production address until the switch is complete.
+
 ## Android
 
 The [Android project](android/) includes a native home screen, pinned shortcuts for the five workspaces and offline fabric and wage estimates. The live sections use the same accounts and records as the website.

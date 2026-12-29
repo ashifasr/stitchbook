@@ -4,6 +4,8 @@ import {Building2,Check,CheckCircle2,LoaderCircle,LockKeyhole,LogOut,Phone,Shiel
 import {Modal} from "./forms";
 import {titles,type Area} from "./model";
 
+const netlify=process.env.NEXT_PUBLIC_STITCHBOOK_HOST==="netlify";
+
 async function submitAccount(data:Record<string,string|boolean>){
  const response=await fetch("/api/account",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
  const result=await response.json() as {ok?:boolean,error?:string};
@@ -12,6 +14,9 @@ async function submitAccount(data:Record<string,string|boolean>){
   const bc=new BroadcastChannel("stitchbook-account");
   bc.postMessage("update");bc.close();
  }catch{}
+ if(netlify&&(data.action==="logout"||data.action==="delete")){
+  window.location.replace("/?signout=1");return;
+ }
  window.location.reload();
 }
 function useAccountSync(){
@@ -75,7 +80,7 @@ export function MemberGate({area,existing,owner,invited,signOut,removed}:{area?:
     </form>
     </>}
    </section>
-   <a className="switch-person" href={signOut} target="_top">Use a different ChatGPT account</a>
+   <a className="switch-person" href={signOut} target="_top">{netlify?"Use a different email":"Use a different ChatGPT account"}</a>
   </main>
  </div>;
 }
@@ -106,8 +111,8 @@ export function AccountButton({name,owner,showName=false}:{name:string,owner:boo
      <button className="secondary" onClick={()=>apply("logout")} disabled={busy}><LogOut size={18}/>{busy?"Logging out…":"Log out of Stitchbook"}</button>
      <button className="delete-link" disabled={busy} onClick={()=>change("delete")}><Trash2 size={17}/>Delete my account</button>
     </>:<>
-     <p>This permanently deletes your Stitchbook profile and signs you out on all devices. Your ChatGPT account stays active.</p>
-     <p className="hint">{owner?"You still own this unit. All records and staff accounts stay in place. Use the same ChatGPT account to sign up as owner again.":"The unit keeps your name on past work and wage records. The owner must assign you an app before you can sign up again."}</p>
+     <p>This permanently deletes your Stitchbook profile and signs you out on all devices. {netlify?"Your sign-in email stays active.":"Your ChatGPT account stays active."}</p>
+     <p className="hint">{owner?"You still own this unit. All records and staff accounts stay in place. Use the same sign-in account to sign up as owner again.":"The unit keeps your name on past work and wage records. The owner must assign you an app before you can sign up again."}</p>
      <label>Enter your phone number to confirm<input type="tel" inputMode="tel" autoComplete="off" value={phone} maxLength={36} disabled={busy} onChange={e=>{setPhone(e.target.value);fail("")}} placeholder="Your registered phone number"/></label>
      <div className="buttons plain">
       <button className="secondary" onClick={()=>change("account")} disabled={busy}>Cancel</button>

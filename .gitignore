@@ -59,3 +59,5 @@ Stitchbook-*.csv
 *.bundle
 *.tar
 *.zip
+
+/.netlify/

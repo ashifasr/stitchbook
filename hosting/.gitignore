@@ -1,0 +1,11 @@
+/node_modules/
+/compiled/
+/site/
+/.netlify/
+*.env*
+*.sqlite*
+*.backup
+*.local*
+*.secret
+*.data
+*.zip

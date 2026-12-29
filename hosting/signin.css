@@ -1,0 +1,11 @@
+.net-card .hint{line-height:1.55}
+.net-card .net-action{display:flex;margin-top:22px;min-height:50px;width:100%;text-align:center}
+.net-card .net-switch{display:block;margin:12px auto 0}
+.net-card .access-input .net-password{padding-right:50px}
+.net-card .access-input button{position:absolute;right:3px;top:3px;width:44px;bottom:3px;display:grid;place-items:center;border-radius:8px}
+.net-card .access-input button svg{position:static;color:#536577}
+.net-card .access-fields input{font-size:16px}
+.net-card .switch-person{min-height:42px}
+.net-card .account-tabs button{min-height:46px}
+.net-card .access-input button:hover{background:#ecf7f5}
+@media(max-width:480px){.net-card .access-context{margin-bottom:16px}.net-card .access-fields{gap:13px}}
