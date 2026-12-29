@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "in.stitchbook.unit",
+      "sha256_cert_fingerprints": [
+        "D3:B5:CB:32:3A:8C:36:E7:65:26:D0:C7:10:32:94:A7:28:3B:48:DC:6E:0D:47:F9:85:2A:31:E2:C4:96:D7:1C"
+      ]
+    }
+  }
+]

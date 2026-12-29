@@ -2,7 +2,11 @@
 
 Stitchbook helps one garment unit track orders from cutting to delivery. Staff can enter work on a phone. The owner can review submissions, set piece rates in rupees and check wages, production and stock from a computer or phone.
 
-This repository contains the source for version 5. The production database, employee accounts and hosting project ID are excluded. A fresh checkout uses its own local database.
+This repository contains the version 5 production features, the Android app and the version 6 website verification file. The production database, employee accounts and hosting project ID are excluded. A fresh checkout uses its own local database.
+
+## Android
+
+The [Android project](android/) includes a native home screen, pinned shortcuts for the five workspaces and offline fabric and wage estimates. The live sections use the same accounts and records as the website.
 
 ## Five workspaces
 
