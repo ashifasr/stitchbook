@@ -134,7 +134,7 @@ test("Postgres migration, encrypted intake, activation and persistent access",as
  const server=new NetlifyDB();
  const db=getDatabase({connectionString:await server.start()});
  try{
-  const migrations=await server.applyMigrations("netlify/database/migrations");
+  const migrations=await server.applyMigrations("../netlify/database/migrations");
   assert.ok(migrations.length>=1);
   const store=workspaceStore(()=>db);
   const allowed=createHash("sha256").update(JSON.stringify([site,owner.id])).digest("hex");

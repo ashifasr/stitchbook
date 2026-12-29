@@ -1,6 +1,6 @@
 # Private Stitchbook on Netlify
 
-This is the production build for [Stitchbook](https://stitchbook-unit.netlify.app). The repository's `netlify` branch publishes the five workspaces. The root `netlify.toml` sets the base to `hosting`. Only the built `site/` directory contains website assets. The API runs as a separate Netlify Function.
+This is the production build for [Stitchbook](https://stitchbook-unit.netlify.app). The repository's `netlify` branch publishes the five workspaces. The root `netlify.toml` runs from the repository root to include the production schema, then builds `hosting/`. Only the built `hosting/site/` directory contains website assets. The API runs as a separate Netlify Function.
 
 ## Sign-in
 

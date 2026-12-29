@@ -62,8 +62,9 @@ export async function transferPage(request,user,store,allowed=operatorTag){
   if(!confirmed?.etag||!isDeepStrictEqual(confirmed.data,proposed))return failure("Readback could not be confirmed.",503);
   return show(confirmed);
  }catch(error){
-  const kind=/^[A-Z0-9]{5}$/.test(error?.code||"")?error.code:"unavailable";
+  const detail=error?.cause?.code || error?.code || error?.cause?.constructor?.name || error?.constructor?.name;
+  const kind=/^[A-Za-z0-9_]{3,36}$/.test(detail||"")?detail:"unavailable";
   console.error("Stitchbook import",kind);
-  return failure("The database could not be reached. The previous app is unchanged.",503);
+  return failure("Database check failed ("+kind+"). The previous app is unchanged.",503);
  }
 }
