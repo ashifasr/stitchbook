@@ -27,7 +27,7 @@ public final class StitchbookTest {
     }
 
     @Test public void launchTargetsAreFixed() {
-        assertEquals("https://stitchbook-unit.daringhyssop16.chatgpt.site", Workspace.ORIGIN);
+        assertEquals("https://stitchbook-unit.netlify.app", Workspace.ORIGIN);
         assertEquals(6, Workspace.values().length);
         String[] paths = {"/","/orders","/stitching","/packing","/owner","/employees"};
         for (int i=0; i<paths.length; ++i) {

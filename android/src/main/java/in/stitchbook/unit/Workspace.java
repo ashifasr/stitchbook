@@ -9,7 +9,7 @@ enum Workspace {
     OWNER("/owner", "Owner", "Production, wages, stock and team", "Owner", R.drawable.owner),
     EMPLOYEES("/employees", "Employees", "Record daily work and pieces", "Daily work", R.drawable.employees);
 
-    static final String ORIGIN = "https://stitchbook-unit.daringhyssop16.chatgpt.site";
+    static final String ORIGIN = "https://stitchbook-unit.netlify.app";
     final String path, title, subtitle, shortName;
     final int icon;
 

@@ -153,7 +153,7 @@ export default function Workspace({initial,day,area,isOwner,actor,role}:{initial
   if((document.hidden&&!manual)||lock.current||modal.current)return;
   if(manual)spinning(true);
   try{
-   const resp=await fetch(api+"&revision="+version.current,{cache:"no-store"});
+   const resp=await fetch(manual?api:api+"&revision="+version.current,{cache:"no-store"});
    if(resp.status===403){window.location.reload();return}
    if(!resp.ok)throw Error();
    const data=await resp.json() as Book&{unchanged?:boolean};

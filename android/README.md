@@ -5,7 +5,7 @@ This Android Studio project builds the Stitchbook app for Android 8.0 and newer.
 ## Getting started
 
 1. Install the signed APK on the phone. Use a current browser that supports Android Custom Tabs, such as Chrome.
-2. Select **Open my workspace**, or choose a specific section. Sign in with the same account you use for Stitchbook.
+2. Select **Open my workspace**, or choose a specific section. Sign in to the private Netlify team in the browser, then log in with your Stitchbook name and phone number. An Android shortcut cannot grant team access.
 3. If your launcher supports pinned shortcuts, tap the pin next to your workspace and confirm **Add** on Android.
 4. Use the back button or back gesture to return home. Tap **Fabric** or **Wages** to calculate an estimate. To save a fabric plan or record actual wages, use the live workspace.
 

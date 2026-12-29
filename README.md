@@ -6,7 +6,7 @@ This repository contains the version 5 production features, the Android app and 
 
 ## Netlify
 
-The [Netlify deployment guide](hosting/README.md) covers the independent web build, verified email sign-in and one-time transfer of the shop. Deploying this branch alone leaves the shop closed until the records have been imported and verified. Keep using the current production address until the switch is complete.
+The [Netlify deployment guide](hosting/README.md) covers the web build, Netlify team sign-in and PostgreSQL storage. Deploying this branch alone leaves the shop closed until the records have been imported and verified. Keep using the current production address until the switch is complete.
 
 ## Android
 

@@ -1,11 +1,11 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {createHash,randomBytes,randomUUID} from "node:crypto";
+import {createHash,randomUUID} from "node:crypto";
 import {pbkdf2Sync} from "node:crypto";
 import {api,stage,storageKey} from "../compiled/server.mjs";
 
 const site="https://unit.example.test";
-const owner={id:"n1",email:"owner@example.test",confirmedAt:"2026-01-01T01:00:00Z"};
+const owner={id:"n1",email:"owner@example.test",team:true};
 const employee={...owner,id:"n2",email:"worker@example.test"};
 const login={role:"owner",name:"Shop Owner",action:"login",phone:"9876543210"};
 const invite={type:"add",member:{name:"Tailor",email:employee.email,area:"employees"},registration:null,contact:{job:"",phone:"",joined:""}};
@@ -20,7 +20,7 @@ function data(){
  removed_accounts:[{owner:"original",subject:"former"}]};
 }
 function fixture(){
- const rows=data(), secret=randomBytes(32).toString("hex"),proof=createHash("sha256").update(secret).digest("hex");
+ const rows=data();
  let value=null, version=0;
  const store={
   getWithMetadata:async key=>{assert.equal(key,storageKey);return value?{etag:String(version),data:structuredClone(value)}:null},
@@ -33,38 +33,19 @@ function fixture(){
  };
  async function call(route,user,body,headers={}){
   const req=new Request(site+"/api/"+route,{method:body?"POST":"GET",headers:{origin:site,"content-type":"application/json",...headers},body:body?JSON.stringify(body):undefined});
-  const res=await api(req,{store,proof,verifiedUser:async()=>user});
+  const res=await api(req,{store,verifiedUser:async()=>user});
   assert.match(res.headers.get("cache-control"),/no-store/);
   return {status:res.status,...await res.json()};
  }
- const send=(action,source=rows,previous)=>call("transfer",null,{action,rows:source,previous},{"x-stitchbook-transfer":secret});
  async function ready(){
-  assert.equal((await send("stage")).verified,true);
-  assert.equal((await send("activate")).ready,true);
+  value={...stage(rows),ready:true};version++;
  }
  async function connected(){
   await ready();
   assert.equal((await call("account",owner,login)).ok,true);
  }
- return {call,send,ready,connected,rows,read:()=>structuredClone(value)};
+ return {call,ready,connected,rows,read:()=>structuredClone(value)};
 }
-test("private import reads every table back, checks source changes and seals the live shop",async()=>{
- const {call,send,rows,read}=fixture();
- assert.equal((await call("transfer",null,{action:"stage",rows})).status,404);
- assert.equal(read(),null);
- const first=await send("stage");
- assert.equal(first.verified,true);assert.equal(first.counts.activity,1);
- assert.equal((await call("screen",owner)).status,503);
- const updated=structuredClone(rows);updated.books[0].revision++;
- assert.equal((await send("activate",updated)).status,409);
- assert.equal((await send("stage",updated)).status,409);
- assert.equal((await send("stage",updated,first.checksum)).revision,9);
- assert.equal((await send("activate",updated)).ready,true);
- assert.equal((await send("stage")).status,409);
- assert.deepEqual(read().rows.removed_accounts,rows.removed_accounts);
- assert.equal(read().rows.profiles[0].remembered,0);
- assert.equal((await call("screen",owner)).mode,"profile");
-});
 test("incomplete or mixed shop data cannot be imported",()=>{
  const rows=data();const {activity,...partial}=rows;
  assert.throws(()=>stage(partial));
@@ -75,7 +56,7 @@ test("requires confirmed identity and phone, rejects spoofed identity, CSRF and 
  const {call,ready,read}=fixture();await ready();
  const fake={"oai-authenticated-user-id":"original","oai-authenticated-user-email":owner.email};
  assert.equal((await call("screen",null,undefined,fake)).status,403);
- assert.equal((await call("screen",{...owner,confirmedAt:null})).status,403);
+ assert.equal((await call("screen",{...owner,team:false})).status,403);
  assert.equal((await call("screen",employee,undefined,fake)).mode,"unassigned");
  assert.equal((await call("account",employee,login)).status,403);
  assert.equal((await call("account",owner,{...login,phone:"9876543211"})).status,400);
@@ -121,40 +102,70 @@ test("two simultaneous updates cannot overwrite each other",async()=>{
  assert.equal((await call("book?area=owner&revision=9",owner)).unchanged,true);
 });
 
-test("Netlify Blobs emulator persists a complete shop between sessions",async()=>{
- const {getStore}=await import("@netlify/blobs");
- const {BlobsServer}=await import("@netlify/blobs/server");
- const {mkdtemp,rm}=await import("node:fs/promises");
- const {tmpdir}=await import("node:os");
- const {join}=await import("node:path");
- const directory=await mkdtemp(join(tmpdir(),"stitchbook-test-"));
- const secret=randomBytes(32).toString("hex"),proof=createHash("sha256").update(secret).digest("hex");
- let server;
- async function reopen(){
-   server=new BlobsServer({directory,token:secret});
-   const {address}=await server.start();
-   return getStore({name:"stitchbook",apiURL:address,siteID:"fixture",token:secret,consistency:"strong"});
- }
+test("team user is set by Netlify, never by request headers",async()=>{
+ const {default:fn}=await import("../functions/stitchbook.mjs");
+ const req=new Request(site+"/api/screen",{headers:{"x-nf-user":"owner","oai-authenticated-user-id":"owner"}});
+ assert.equal((await fn(req,{site:{url:site}})).status,403);
+ assert.equal((await fn(req,{site:{url:site},user:{...owner,expiresAt:new Date(0)}})).status,403);
+ assert.equal((await fn(req,{site:{url:"https://another.test"},user:owner})).status,403);
+});
+
+test("authorized dashboard checks skip idle database work, never cache entries and expire on a write",async()=>{
+ const {pollingCache}=await import("../postgres.mjs");
+ const entries=new Map();
+ const cache=pollingCache(()=>({get:async k=>entries.get(k),setJSON:async(k,v)=>entries.set(k,v),set:async(k,v)=>entries.set(k,v)}));
+ const first=await cache.begin(owner,"owner","8");
+ assert.equal(first.hit,false);await first.remember();
+ assert.ok((await cache.begin(owner,"owner","8")).hit);
+ assert.ok(!(await cache.begin(employee,"owner","8")).hit);
+ assert.ok(!(await cache.begin(owner,"employees","8")).hit);
+ assert.ok(!(await cache.begin(owner,"owner","9")).hit);
+ assert.ok(!JSON.stringify([...entries]).includes("owner"));
+ await cache.invalidate();
+ assert.ok(!(await cache.begin(owner,"owner","8")).hit);
+});
+
+test("Postgres migration, encrypted intake, activation and persistent access",async()=>{
+ const {NetlifyDB}=await import("@netlify/database-dev");
+ const {getDatabase}=await import("@netlify/database");
+ const {workspaceStore}=await import("../postgres.mjs");
+ const {transferPage}=await import("../private-transfer.mjs");
+ const {CompactEncrypt,importJWK}=await import("jose");
+ const server=new NetlifyDB();
+ const db=getDatabase({connectionString:await server.start()});
  try{
-  let store=await reopen();
-  const send=async(route,body)=>api(new Request(site+"/api/"+route,{
-   method:body?"POST":"GET",headers:{"content-type":"application/json","origin":site,"x-stitchbook-transfer":secret},
-   body:body?JSON.stringify(body):undefined
-  }),{store,verifiedUser:async()=>owner,proof});
+  const migrations=await server.applyMigrations("netlify/database/migrations");
+  assert.ok(migrations.length>=1);
+  const store=workspaceStore(()=>db);
+  const allowed=createHash("sha256").update(JSON.stringify([site,owner.id])).digest("hex");
+  const send=(form,user=owner,origin=site)=>transferPage(new Request(site+"/api/move",form?{
+    method:"POST",headers:{origin},body:new URLSearchParams(form)
+  }:{}),user,store,allowed);
+  assert.equal((await send(null,employee)).status,403);
+  assert.equal((await send({action:"start",version:"0"},owner,"https://bad.example.test")).status,403);
+  const result=await send({action:"start",version:"0"});
+  assert.equal(result.status,200);
+  const pub=(await result.text()).match(/aria-label="Recipient">([^<]+)/)[1];
+  const key=await importJWK(JSON.parse(Buffer.from(pub,"base64url")),"RSA-OAEP-256");
   const rows=data();
-  for(const action of ["stage","activate"]){
-    const response=await send("transfer",{action,rows});
-    assert.equal(response.status,200);
-    assert.equal((await response.json()).verified,true);
-  }
-  const before=await store.getWithMetadata(storageKey,{type:"json"});
-  assert.equal((await send("account",login)).status,200);
-  const staleWrite=await store.setJSON(storageKey,before.data,{onlyIfMatch:before.etag});
-  assert.equal(staleWrite.modified,false);
-  await server.stop();store=await reopen();
-  const loaded=await (await send("screen?area=owner")).json();
-  assert.equal(loaded.role,"owner");
-  assert.deepEqual(loaded.book.entries,[stock]);
-  assert.equal(loaded.book.events.length,1);
- }finally{await server.stop();await rm(directory,{recursive:true,force:true});}
+  const payload=await new CompactEncrypt(Buffer.from(JSON.stringify({purpose:"Stitchbook shop transfer",target:site,ownerId:owner.id,rows})))
+    .setProtectedHeader({alg:"RSA-OAEP-256",enc:"A256GCM"}).encrypt(key);
+  assert.equal((await send({action:"stage",version:"1",payload:"broken"})).status,400);
+  const staged=await send({action:"stage",version:"1",payload});
+  assert.equal(staged.status,200);assert.match(await staged.text(),/Records verified/);
+  const call=async(route,body)=>api(new Request(site+"/api/"+route,{method:body?"POST":"GET",headers:{origin:site,"content-type":"application/json"},body:body?JSON.stringify(body):undefined}),{store:workspaceStore(()=>db),verifiedUser:async()=>owner});
+  assert.equal((await call("screen")).status,503);
+  const active=await send({action:"activate",version:"2"});
+  assert.equal(active.status,200);assert.match(await active.text(),/Transfer complete/);
+  const before=await store.getWithMetadata(storageKey);
+  assert.equal(before.data.key,undefined);
+  assert.deepEqual(before.data.rows.removed_accounts,rows.removed_accounts);
+  assert.equal(before.data.rows.profiles[0].remembered,0);
+  assert.equal((await (await call("screen")).json()).mode,"profile");
+  assert.equal((await call("account",login)).status,200);
+  assert.equal((await store.setJSON(storageKey,before.data,{onlyIfMatch:before.etag})).modified,false);
+  const loaded=await (await call("screen?area=owner")).json();
+  assert.equal(loaded.role,"owner");assert.deepEqual(loaded.book.entries,[stock]);assert.equal(loaded.book.events.length,1);
+  assert.match(await (await send({action:"start",version:"0"})).text(),/Transfer complete/);
+ }finally{await db.pool.end();await server.stop();}
 });
