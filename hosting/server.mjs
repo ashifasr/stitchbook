@@ -1,5 +1,4 @@
-import {isDeepStrictEqual} from "node:util";
-import {openDatabase,inRequest,tables} from "./runtime.mjs";
+import {openDatabase,inRequest} from "./runtime.mjs";
 import {currentAccount,readBook} from "../db/book";
 import {activeAccess} from "../db/accounts";
 import {permitted,project} from "../db/policy";
@@ -14,17 +13,11 @@ const json=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control
 const fail=(status,error)=>json({error},status);
 const denied=()=>fail(403,"Sign in with your assigned Stitchbook account.");
 const stale=()=>fail(409,"Someone else saved first. Refresh the page and try again.");
-const waiting=()=>fail(503,"The owner is setting up this workspace. Use your current app for now.");
-export function stage(rows){
+const waiting=()=>fail(503,"The shop is temporarily unavailable. Try again in a moment.");
+export function validateSnapshot(rows){
   const database=openDatabase(rows);
   try{
-    const restored=JSON.parse(JSON.stringify(database.dump()));
-    if(!isDeepStrictEqual(restored,rows))throw Error("Database round trip failed");
-    const primary=restored.profiles.find(p=>p.subject===restored.books[0].owner);
-    if(!primary?.email || !primary.phone_check)throw Error("Requires the registered owner");
-    // The old host's remembered state cannot authenticate a new device.
-    for(const p of restored.profiles) p.remembered=0;
-    return {version:1,ready:false,rows:restored,ownerEmail:primary.email.trim().toLowerCase(),links:[]};
+    return JSON.parse(JSON.stringify(database.dump()));
   }finally{database.close();}
 }
 

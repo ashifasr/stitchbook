@@ -2,11 +2,11 @@
 
 Stitchbook helps one garment unit track orders from cutting to delivery. Staff can enter work on a phone. The owner can review submissions, set piece rates in rupees and check wages, production and stock from a computer or phone.
 
-This repository contains the version 5 production features, the Android app and the version 6 website verification file. The production database, employee accounts and hosting project ID are excluded. A fresh checkout uses its own local database.
+This branch contains the five web workspaces and the Android app. The shop database, employee accounts and Android signing key are kept outside Git. A fresh checkout uses its own local database.
 
 ## Netlify
 
-The [Netlify deployment guide](hosting/README.md) covers the web build, Netlify team sign-in and PostgreSQL storage. Deploying this branch alone leaves the shop closed until the records have been imported and verified. Keep using the current production address until the switch is complete.
+[Open Stitchbook](https://stitchbook-unit.netlify.app/) or go directly to the [owner dashboard](https://stitchbook-unit.netlify.app/owner/). Sign in to the Netlify team, then use your registered name and phone number. The [deployment guide](hosting/README.md) covers the build, team access and PostgreSQL storage. The previous address forwards visitors here.
 
 ## Android
 
@@ -63,6 +63,6 @@ The app uses React, TypeScript, Vinext, Cloudflare Workers, D1, Drizzle and Zod.
 
 This is a server-backed application. GitHub stores the source. GitHub Pages alone cannot run its database and API routes.
 
-The hosted version expects a trusted sign-in gateway to supply the authenticated user ID and email. A production installation needs its own D1 binding named `DB`, the migrations and one provisioned owner in the `books` table. Keep the development server local. On a different host, configure verified authentication and strip client-supplied identity headers before forwarding requests.
+The production site runs on Netlify. Netlify automatically deploys pushes to the `netlify` branch. The development commands above use the original local Worker and D1 adapter. To test the production adapter, run the commands in the [deployment guide](hosting/README.md). Both builds share the app screens and permissions.
 
-The GitHub copy is independent of the live site. Pushing to this repository does not update production. Use the owner app to export records separately and keep those backups outside Git.
+Shop changes are written to Netlify Database. Use the owner app to export operational records separately and keep backups outside Git. Never commit a database, a private key or real staff details.

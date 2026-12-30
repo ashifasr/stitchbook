@@ -1,8 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {createHash,randomUUID} from "node:crypto";
-import {pbkdf2Sync} from "node:crypto";
-import {api,stage,storageKey} from "../compiled/server.mjs";
+import {randomUUID,pbkdf2Sync} from "node:crypto";
+import {api,validateSnapshot,storageKey} from "../compiled/server.mjs";
 
 const site="https://unit.example.test";
 const owner={id:"n1",email:"owner@example.test",team:true};
@@ -18,6 +17,12 @@ function data(){
  employee_details:[],staff:[],profiles:[{owner:"original",subject:"original",email:owner.email,name:login.name,
  phone_check:salt+"."+pbkdf2Sync("+91"+login.phone,salt,100000,32,"sha256").toString("base64"),remembered:1,work_id:null}],
  removed_accounts:[{owner:"original",subject:"former"}]};
+}
+function unit(source,links=[{id:owner.id,email:owner.email,subject:"original"}]){
+ const rows=validateSnapshot(source);
+ assert.deepEqual(rows,source);
+ rows.profiles[0].remembered=0;
+ return {version:1,rows,ready:true,ownerEmail:owner.email,links};
 }
 function fixture(){
  const rows=data();
@@ -38,7 +43,7 @@ function fixture(){
   return {status:res.status,...await res.json()};
  }
  async function ready(){
-  value={...stage(rows),ready:true};version++;
+  value=unit(rows,[]);version++;
  }
  async function connected(){
   await ready();
@@ -46,11 +51,11 @@ function fixture(){
  }
  return {call,ready,connected,rows,read:()=>structuredClone(value)};
 }
-test("incomplete or mixed shop data cannot be imported",()=>{
+test("incomplete or mixed shop data is rejected",()=>{
  const rows=data();const {activity,...partial}=rows;
- assert.throws(()=>stage(partial));
- rows.entries[0].owner="other";assert.throws(()=>stage(rows));
- rows.entries[0].owner="original";rows.entries[0].data="invalid";assert.throws(()=>stage(rows));
+ assert.throws(()=>validateSnapshot(partial));
+ rows.entries[0].owner="other";assert.throws(()=>validateSnapshot(rows));
+ rows.entries[0].owner="original";rows.entries[0].data="invalid";assert.throws(()=>validateSnapshot(rows));
 });
 test("requires confirmed identity and phone, rejects spoofed identity, CSRF and unassigned users",async()=>{
  const {call,ready,read}=fixture();await ready();
@@ -125,51 +130,56 @@ test("authorized dashboard checks skip idle database work, never cache entries a
  assert.ok(!(await cache.begin(owner,"owner","8")).hit);
 });
 
-test("Postgres migration, encrypted intake, activation and persistent access",async()=>{
+test("the one-time transfer route is gone for both reads and writes",async()=>{
+ const {default:fn}=await import("../functions/stitchbook.mjs");
+ for(const method of ["GET","POST"]){
+   const res=await fn(new Request(site+"/api/move",{method}),{site:{url:site},user:owner});
+   assert.equal(res.status,404);
+   assert.match(res.headers.get("cache-control"),/no-store/);
+ }
+});
+
+test("Postgres persists the linked shop, login, employee uploads and wage after reconnect",async()=>{
  const {NetlifyDB}=await import("@netlify/database-dev");
  const {getDatabase}=await import("@netlify/database");
  const {workspaceStore}=await import("../postgres.mjs");
- const {transferPage}=await import("../private-transfer.mjs");
- const {CompactEncrypt,importJWK}=await import("jose");
  const server=new NetlifyDB();
- const db=getDatabase({connectionString:await server.start()});
+ const connectionString=await server.start();
+ let db=getDatabase({connectionString});
  try{
   const migrations=await server.applyMigrations("../netlify/database/migrations");
   assert.ok(migrations.length>=1);
   const store=workspaceStore(()=>db);
-  const allowed=createHash("sha256").update(JSON.stringify([site,owner.id])).digest("hex");
-  const send=(form,user=owner,origin=site)=>transferPage(new Request(site+"/api/move",form?{
-    method:"POST",headers:{origin},body:new URLSearchParams(form)
-  }:{}),user,store,allowed);
-  assert.equal((await send(null,employee)).status,403);
-  assert.equal((await send({action:"start",version:"0"},owner,"https://bad.example.test")).status,403);
-  const entry=await send();
-  assert.equal(entry.headers.get("referrer-policy"),"same-origin");
-  assert.match(await entry.text(),/<meta name="referrer" content="same-origin">/);
-  assert.equal((await send({action:"start",version:"0"},owner,"null")).status,403);
-  const result=await send({action:"start",version:"0"});
-  assert.equal(result.status,200);
-  const pub=(await result.text()).match(/aria-label="Recipient">([^<]+)/)[1];
-  const key=await importJWK(JSON.parse(Buffer.from(pub,"base64url")),"RSA-OAEP-256");
-  const rows=data();
-  const payload=await new CompactEncrypt(Buffer.from(JSON.stringify({purpose:"Stitchbook shop transfer",target:site,ownerId:owner.id,rows})))
-    .setProtectedHeader({alg:"RSA-OAEP-256",enc:"A256GCM"}).encrypt(key);
-  assert.equal((await send({action:"stage",version:"1",payload:"broken"})).status,400);
-  const staged=await send({action:"stage",version:"1",payload});
-  assert.equal(staged.status,200);assert.match(await staged.text(),/Records verified/);
-  const call=async(route,body)=>api(new Request(site+"/api/"+route,{method:body?"POST":"GET",headers:{origin:site,"content-type":"application/json"},body:body?JSON.stringify(body):undefined}),{store:workspaceStore(()=>db),verifiedUser:async()=>owner});
+  const call=async(route,body,user=owner)=>api(new Request(site+"/api/"+route,{method:body?"POST":"GET",headers:{origin:site,"content-type":"application/json"},body:body?JSON.stringify(body):undefined}),{store:workspaceStore(()=>db),verifiedUser:async()=>user});
   assert.equal((await call("screen")).status,503);
-  const active=await send({action:"activate",version:"2"});
-  assert.equal(active.status,200);assert.match(await active.text(),/Transfer complete/);
+  const rows=data();
+  const copy=unit(rows);
+  assert.ok((await store.setJSON(storageKey,copy,{onlyIfNew:true})).modified);
+  assert.equal((await store.setJSON(storageKey,unit(data()),{onlyIfNew:true})).modified,false);
   const before=await store.getWithMetadata(storageKey);
-  assert.equal(before.data.key,undefined);
-  assert.deepEqual(before.data.rows.removed_accounts,rows.removed_accounts);
-  assert.equal(before.data.rows.profiles[0].remembered,0);
+  assert.deepEqual(before.data,copy);
   assert.equal((await (await call("screen")).json()).mode,"profile");
   assert.equal((await call("account",login)).status,200);
   assert.equal((await store.setJSON(storageKey,before.data,{onlyIfMatch:before.etag})).modified,false);
   const loaded=await (await call("screen?area=owner")).json();
   assert.equal(loaded.role,"owner");assert.deepEqual(loaded.book.entries,[stock]);assert.equal(loaded.book.events.length,1);
-  assert.match(await (await send({action:"start",version:"0"})).text(),/Transfer complete/);
+  assert.equal((await call("team",invite)).status,200);
+  assert.equal((await call("account",{action:"signup",role:"employee",name:"Tailor",phone:"9988776655"},employee)).status,200);
+  const work={id:"w1",kind:"Work",date:"2026-12-01",name:"Tailor",pieces:17,workType:"Other"};
+  assert.equal((await call("book?area=employees",{revision:8,change:{type:"save",row:work}},employee)).status,200);
+  const snapshot=await (await call("book?area=owner")).json();
+  const task=snapshot.entries.find(row=>row.id===work.id);
+  assert.equal(task.pieces,17);assert.equal(task.workType,"Other");
+  const wage={id:"pay",kind:"Wages",date:task.date,name:task.name,pieces:task.pieces,rate:12.5,source:{id:task.id,task:task.workType,workerId:task.workerId}};
+  assert.equal((await call("book?area=owner",{revision:snapshot.revision,change:{type:"save",row:wage}})).status,200);
+  await db.pool.end();db=getDatabase({connectionString});
+  const after=await (await call("screen?area=owner")).json();
+  const saved=after.book.entries.find(row=>row.id===wage.id);
+  assert.equal(saved.rate*saved.pieces,212.50);
+  assert.equal(saved.source.id,work.id);
+  const personal=await (await call("screen?area=employees",null,employee)).json();
+  assert.deepEqual(personal.book.entries.map(row=>row.kind),["Work"]);
+  assert.equal((await call("book?area=owner",null,employee)).status,403);
+  assert.deepEqual((await store.getWithMetadata(storageKey)).data.rows.removed_accounts,rows.removed_accounts);
  }finally{await db.pool.end();await server.stop();}
 });
