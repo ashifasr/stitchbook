@@ -143,6 +143,10 @@ test("Postgres migration, encrypted intake, activation and persistent access",as
   }:{}),user,store,allowed);
   assert.equal((await send(null,employee)).status,403);
   assert.equal((await send({action:"start",version:"0"},owner,"https://bad.example.test")).status,403);
+  const entry=await send();
+  assert.equal(entry.headers.get("referrer-policy"),"same-origin");
+  assert.match(await entry.text(),/<meta name="referrer" content="same-origin">/);
+  assert.equal((await send({action:"start",version:"0"},owner,"null")).status,403);
   const result=await send({action:"start",version:"0"});
   assert.equal(result.status,200);
   const pub=(await result.text()).match(/aria-label="Recipient">([^<]+)/)[1];

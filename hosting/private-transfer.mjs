@@ -5,9 +5,10 @@ import {stage,storageKey} from "./compiled/server.mjs";
 
 export const operatorTag="3c5e5c1d9af7d0b55714450f46943a80a0a917a48bd906d2ff15ffe16a701219";
 const hash=data=>createHash("sha256").update(JSON.stringify(data)).digest("hex");
-const safe={"Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store","Netlify-CDN-Cache-Control":"no-store","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"};
+// Native form POSTs need the same-origin Origin header for the CSRF check.
+const safe={"Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store","Netlify-CDN-Cache-Control":"no-store","X-Frame-Options":"DENY","Referrer-Policy":"same-origin","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"};
 function page(body,code=200){
- return new Response(`<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><meta charset="utf-8">
+ return new Response(`<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><meta charset="utf-8"><meta name="referrer" content="same-origin">
  <title>Private transfer · Stitchbook</title>
  <style>body{font:16px/1.5 system-ui;background:#f5f7fa;color:#182437;margin:0;padding:1rem}main{max-width:36rem;margin:5vh auto;background:white;padding:1.5rem;border-radius:1.2rem}small{font-size:1rem;color:#00776c;font-weight:bold}h1{font-size:1.55rem}label{display:block;margin-top:1rem}textarea,output{box-sizing:border-box;display:block;overflow-wrap:anywhere;font:13px/1.4 monospace;padding:.6rem;border:1px solid #ccd8de;border-radius:6px;width:100%}button,a{display:inline-block;padding:.8rem 1.2rem;margin-top:1rem;background:#00776c;color:white;border:0;font:inherit;border-radius:10px;cursor:pointer}</style>
  <main><small>Stitchbook · Owner access</small>${body}</main></html>`,{status:code,headers:safe});
