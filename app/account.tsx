@@ -104,11 +104,11 @@ export function AccountButton({name,owner,showName=false}:{name:string,owner:boo
    <div className="fields profile-fields">
     <div className="profile-row"><span>{owner?<ShieldCheck/>:<UserRound/>}</span><div><b>{name}</b><small>{owner?"Owner":"Employee"}</small></div></div>
     {view==="account"?<>
-     <p className="hint">You stay logged in until you log out. Logging out closes your apps on all devices.</p>
+     <p className="hint">{netlify&&!owner?"You stay signed in on this phone. If you log out, ask your owner for a new code.":"You stay logged in until you log out. Logging out closes your apps on all devices."}</p>
      <button className="secondary" onClick={()=>apply("logout")} disabled={busy}><LogOut size={18}/>{busy?"Logging out…":"Log out of Stitchbook"}</button>
      <button className="delete-link" disabled={busy} onClick={()=>change("delete")}><Trash2 size={17}/>Delete my account</button>
     </>:<>
-     <p>This permanently deletes your Stitchbook profile and signs you out on all devices. {netlify?"Your Netlify team account stays active.":"Your ChatGPT account stays active."}</p>
+     <p>This permanently deletes your Stitchbook profile and signs you out on all devices. {netlify?(owner?"Your Netlify team account stays active.":"You’ll need a new invitation to return."):"Your ChatGPT account stays active."}</p>
      <p className="hint">{owner?"You still own this unit. All records and staff accounts stay in place. Use the same sign-in account to sign up as owner again.":"The unit keeps your name on past work and wage records. The owner must assign you an app before you can sign up again."}</p>
      <label>Enter your phone number to confirm<input type="tel" inputMode="tel" autoComplete="off" value={phone} maxLength={36} disabled={busy} onChange={e=>{setPhone(e.target.value);fail("")}} placeholder="Your registered phone number"/></label>
      <div className="buttons plain">

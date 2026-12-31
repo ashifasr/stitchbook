@@ -6,7 +6,7 @@ This branch contains the five web workspaces and the Android app. The shop datab
 
 ## Netlify
 
-[Open Stitchbook](https://stitchbook-unit.netlify.app/) or go directly to the [owner dashboard](https://stitchbook-unit.netlify.app/owner/). Sign in to the Netlify team, then use your registered name and phone number. The [deployment guide](hosting/README.md) covers the build, team access and PostgreSQL storage. The previous address forwards visitors here.
+[Open Stitchbook](https://stitchbook-unit.netlify.app/) or go directly to the [owner dashboard](https://stitchbook-unit.netlify.app/owner/). The owner signs in through Netlify. Employees use their name, phone and a one-time code from **Owner → Employee details → Assign app**. The [deployment guide](hosting/README.md) covers the build, team access and PostgreSQL storage. The previous address forwards visitors here.
 
 ## Android
 

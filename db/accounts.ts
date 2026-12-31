@@ -19,7 +19,7 @@ export function normalizePhone(input:string){
  return null;
 }
 // Hosted sign-in establishes identity. Save only a salted verifier for the extra profile check.
-async function verifyValue(phone:string,salt:string){
+export async function verifyValue(phone:string,salt:string){
  const bytes=new TextEncoder();
  const source=await crypto.subtle.importKey("raw",bytes.encode(phone),"PBKDF2",false,["deriveBits"]);
  const bits=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:bytes.encode(salt),iterations:100000},source,256);

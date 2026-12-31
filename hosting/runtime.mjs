@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { backupSchema } from "../app/model";
 
 // No request headers are forwarded. The current identity is created only after
-// Netlify has verified the team member on the server.
+// verification of the Netlify identity or the server-side employee session.
 const scope = new AsyncLocalStorage();
 export const env = {get DB(){return scope.getStore().db;}};
 export function headers(){

@@ -1,3 +1,5 @@
+import {randomUUID} from "node:crypto";
+import {sessionDigest,employeeFromSession,issueCode,pruneAccess,redeemCode,clearEmployeeCookie} from "./employee-access.mjs";
 import {openDatabase,inRequest} from "./runtime.mjs";
 import {currentAccount,readBook} from "../db/book";
 import {activeAccess} from "../db/accounts";
@@ -8,7 +10,9 @@ import * as account from "../app/api/account/route";
 import * as team from "../app/api/team/route";
 
 export const storageKey="unit-v1";
+export const employeeAccess=(request,dependencies)=>redeemCode(request,{...dependencies,storageKey});
 const routes={book,account,team};
+const loginRequired=()=>json({signIn:true,error:"Please sign in to Stitchbook."},403);
 const json=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
 const fail=(status,error)=>json({error},status);
 const denied=()=>fail(403,"Sign in with your assigned Stitchbook account.");
@@ -40,7 +44,7 @@ async function screen(request){
 
 async function handle(request,{store,verifiedUser,polls}){
   const url=new URL(request.url),method=request.method;
-  const endpoint=url.pathname.match(/^\/api\/(screen|account|book|team)\/?$/)?.[1];
+  const endpoint=url.pathname.match(/^\/api\/(screen|account|book|team|staff-code)\/?$/)?.[1];
   if(!endpoint)return fail(404,"Not found");
   if(method==="POST"){
     if(request.headers.get("content-type")?.split(";")[0]!=="application/json" ||
@@ -49,44 +53,83 @@ async function handle(request,{store,verifiedUser,polls}){
     if(Number(request.headers.get("content-length"))>4500000)return fail(413,"That file is too large.");
 
   }else if(method!=="GET")return fail(405,"Unsupported method.");
-  if(endpoint==="screen"?method!=="GET":!routes[endpoint]?.[method])return fail(405,"Unsupported method.");
+  if(endpoint==="screen"?method!=="GET":endpoint==="staff-code"?method!=="POST":!routes[endpoint]?.[method])return fail(405,"Unsupported method.");
   const user=await verifiedUser();
-  if(!user?.id||user.team!==true)return denied();
+  // A team identity always takes precedence, even if an employee cookie exists.
+  if(user&&(!user.id||user.team!==true))return denied();
+  const session=user?null:sessionDigest(request);
+  if(!user&&!session)return loginRequired();
+  if(!user&&(endpoint==="team"||endpoint==="staff-code"))return denied();
   const requested=url.searchParams.get("revision");
   const poll=method==="GET"&&endpoint==="book"&&requested!==null?
-    await polls?.begin(user,url.searchParams.get("area"),requested):null;
+    await polls?.begin(user||{id:session},url.searchParams.get("area"),requested):null;
   if(poll?.hit)return json({unchanged:true});
   const current=await store.getWithMetadata(storageKey,{type:"json"});
   if(!current?.data?.ready || current.data.version!==1 || !current.etag)return waiting();
   const data=current.data;
-  const {rows,links}=data, owner=rows.books[0].owner;
-  // First claim requires BOTH a verified email and the existing profile check.
-  // Future sessions are pinned to the same immutable Netlify user ID.
-  const link=links.find(l=>l.id===user.id);
-  const email=user.email?.trim().toLowerCase()||link?.email;
-  if(!email)return denied();
-  if(link&&link.email!==email||links.some(l=>l.email===email&&l.id!==user.id))return denied();
-  const prior=rows.profiles.find(p=>p.email===email);
-  const subject=link?.subject??(email===data.ownerEmail?owner:prior?.subject??"netlify-"+user.id);
-  if((subject===owner)!==(email===data.ownerEmail))return denied();
-  if(!link&&prior?.remembered)return denied();
+  const {rows,links}=data,owner=rows.books[0].owner;
+  let email,subject,link;
+  if(user){
+    link=links.find(l=>l.id===user.id);
+    email=user.email?.trim().toLowerCase()||link?.email;
+    if(!email||email.endsWith("@staff.invalid"))return denied();
+    if(link&&link.email!==email||links.some(l=>l.email===email&&l.id!==user.id))return denied();
+    const prior=rows.profiles.find(p=>p.email===email);
+    subject=link?.subject??(email===data.ownerEmail?owner:prior?.subject??"netlify-"+user.id);
+    if((subject===owner)!==(email===data.ownerEmail))return denied();
+    if(!link&&prior?.remembered)return denied();
+  }else{
+    const staff=employeeFromSession(data,session);
+    if(!staff||staff.subject===owner){
+      const response=loginRequired();
+      response.headers.set("Set-Cookie",clearEmployeeCookie());
+      return response;
+    }
+    ({email,subject}=staff);
+  }
+  const identity={owner,email,subject};
+  if((endpoint==="team"||endpoint==="staff-code")&&subject!==owner)return denied();
   const database=openDatabase(rows);
   try{
-    const res=await inRequest(database.db,{email,subject},async()=>{
+    let body=null;
+    if(method==="POST"&&endpoint!=="book"){
+      body=await request.clone().json().catch(()=>null);
+      if(!body||typeof body!=="object")return fail(400,"Check your details and try again.");
+      if(endpoint==="account"&&!user&&!["delete","logout"].includes(body.action))return denied();
+      // A phone-only employee uses an opaque directory key, never their phone
+      // as an address. It is not an email login or a privileged identity.
+      if(endpoint==="team"&&body.type==="add"&&body.member?.email===""&&body.registration===null){
+        body.member.email="staff-"+randomUUID()+"@staff.invalid";
+        const headers=new Headers(request.headers);
+        headers.delete("content-length");
+        request=new Request(request.url,{method,headers,body:JSON.stringify(body)});
+      }
+    }
+    const res=await inRequest(database.db,identity,async()=>{
       if(endpoint==="screen")return screen(request);
-      // Department access is assigned by the owner. No public signup can
-      // inject production work or assume the identity of a former employee.
+      if(endpoint==="staff-code")return issueCode(database,identity,data,body);
       if(endpoint==="account"&&subject!==owner&&!rows.staff.some(m=>m.email===email))return denied();
       return routes[endpoint][method](request);
     });
     if(res.ok&&poll&&requested===String(rows.books[0].revision))await poll.remember();
     if(!res.ok||method!=="POST")return res;
     const next=database.dump();
-    if(!link&&next.profiles.some(p=>p.subject===subject&&p.remembered))links.push({email,subject,id:user.id});
-    const write=await store.setJSON(storageKey,{...data,rows:next},{onlyIfMatch:current.etag});
+    if(user&&!link&&next.profiles.some(p=>p.subject===subject&&p.remembered))links.push({email,subject,id:user.id});
+    data.rows=next;
+    let response=res;
+    if(endpoint==="team"||endpoint==="account"){
+      const changed=endpoint==="team"?body.member?.email??body.email:email;
+      pruneAccess(data,rows,changed);
+      if(endpoint==="team"&&body.type==="add"&&body.issueCode===true){
+        response=await issueCode(database,identity,data,{email:body.member.email.trim().toLowerCase(),registration:body.registration});
+        if(!response.ok)return response;
+      }
+      if(endpoint==="account"&&!user)response.headers.set("Set-Cookie",clearEmployeeCookie());
+    }
+    const write=await store.setJSON(storageKey,data,{onlyIfMatch:current.etag});
     if(!write.modified)return stale();
     await polls?.invalidate();
-    return res;
+    return response;
   }finally{database.close();}
 }
 

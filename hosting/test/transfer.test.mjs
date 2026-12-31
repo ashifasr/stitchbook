@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID,pbkdf2Sync} from "node:crypto";
-import {api,validateSnapshot,storageKey} from "../compiled/server.mjs";
+import {api,validateSnapshot,storageKey,employeeAccess} from "../compiled/server.mjs";
 
 const site="https://unit.example.test";
 const owner={id:"n1",email:"owner@example.test",team:true};
@@ -40,7 +40,7 @@ function fixture(){
   const req=new Request(site+"/api/"+route,{method:body?"POST":"GET",headers:{origin:site,"content-type":"application/json",...headers},body:body?JSON.stringify(body):undefined});
   const res=await api(req,{store,verifiedUser:async()=>user});
   assert.match(res.headers.get("cache-control"),/no-store/);
-  return {status:res.status,...await res.json()};
+  return {status:res.status,cookie:res.headers.get("set-cookie"),...await res.json()};
  }
  async function ready(){
   value=unit(rows,[]);version++;
@@ -49,7 +49,7 @@ function fixture(){
   await ready();
   assert.equal((await call("account",owner,login)).ok,true);
  }
- return {call,ready,connected,rows,read:()=>structuredClone(value)};
+ return {store,call,ready,connected,rows,read:()=>structuredClone(value)};
 }
 test("incomplete or mixed shop data is rejected",()=>{
  const rows=data();const {activity,...partial}=rows;
@@ -182,4 +182,148 @@ test("Postgres persists the linked shop, login, employee uploads and wage after 
   assert.equal((await call("book?area=owner",null,employee)).status,403);
   assert.deepEqual((await store.getWithMetadata(storageKey)).data.rows.removed_accounts,rows.removed_accounts);
  }finally{await db.pool.end();await server.stop();}
+});
+
+test("team sign-in starts Netlify login and only returns to a permitted local route",async()=>{
+ const {default:fn}=await import("../functions/stitchbook.mjs");
+ const start=async(area,user,method="GET")=>fn(new Request(site+"/api/team-sign-in?area="+encodeURIComponent(area),{method}),{site:{url:site},user});
+ const auth=await start("employees");
+ assert.equal(auth.status,401);
+ assert.equal(auth.headers.get("x-nf-sign-in"),"/employees/");
+ assert.match(auth.headers.get("cache-control"),/no-store/);
+ assert.equal((await start("owner")).headers.get("x-nf-sign-in"),"/owner/");
+ assert.equal((await start("//outside.test")).headers.get("x-nf-sign-in"),"/");
+ const done=await start("orders",owner);
+ assert.equal(done.status,303);
+ assert.equal(done.headers.get("location"),"/orders/");
+ assert.equal((await start("outside.test",owner)).headers.get("location"),"/");
+ assert.equal((await start("owner",owner,"POST")).status,403);
+ assert.equal((await start("owner",{...owner,expiresAt:new Date(0)})).status,403);
+});
+
+const contact={phone:"9988776655",job:"Tailor",joined:""};
+const addPhone={type:"add",issueCode:true,member:{email:"",name:"Anu Kumar",area:"employees"},registration:null,contact};
+const details={name:addPhone.member.name,phone:contact.phone};
+async function issue(f,change={}){
+ const r=await f.call("team",owner,{...addPhone,...change});
+ assert.equal(r.status,200,r.error);
+ assert.match(r.invite.code,/^\d{12}$/);
+ assert.equal(r.invite.area,(change.member||addPhone.member).area);
+ const m=r.members.find(m=>m.name===r.invite.name);
+ return {code:r.invite.code,email:m.email,registration:m.registration};
+}
+async function redeem(f,code,extra={},headers={}){
+ const req=new Request(site+"/auth/employee",{method:"POST",headers:{origin:site,"content-type":"application/json",...headers},body:JSON.stringify({...details,code,...extra})});
+ const res=await employeeAccess(req,{store:f.store});
+ const cookie=res.headers.get("set-cookie");
+ assert.match(res.headers.get("cache-control"),/no-store/);
+ if(res.status===200){
+  assert.match(cookie,/^__Host-stitchbook-employee=[A-Za-z0-9_-]{43}; Path=\/; Max-Age=\d+; HttpOnly; Secure; SameSite=Lax$/);
+  assert.equal(JSON.stringify(f.read()).includes(cookie.split(";")[0].split("=")[1]),false);
+ }else assert.equal(cookie,null);
+ return {status:res.status,headers:{cookie:cookie?.split(";")[0]||""},...await res.json()};
+}
+
+test("anonymous staff sign up by owner-issued code and only their assigned access survives reopening",async()=>{
+ const f=fixture();await f.connected();
+ const {code,email,registration}=await issue(f);
+ assert.ok(email.endsWith("@staff.invalid"));assert.equal(registration,null);
+ assert.equal(JSON.stringify(f.read()).includes(code),false);
+ assert.equal((await f.call("screen?area=employees",null)).signIn,true);
+ assert.equal((await f.call("staff-code",null,{email,registration})).status,403);
+ assert.equal((await f.call("staff-code",employee,{email,registration})).status,403);
+ assert.equal((await f.call("staff-code",owner,{email:owner.email,registration:null})).status,400);
+ assert.equal((await f.call("team",owner)).invite,undefined);
+ const joined=await redeem(f,code.match(/.{4}/g).join(" "),{name:"  anu   kumar ",phone:"+91 "+contact.phone});
+ assert.equal(joined.status,200);assert.equal(joined.area,"employees");
+ const {headers}=joined;
+ assert.equal((await redeem(f,code)).status,400);
+ assert.equal((await f.call("screen",null,null,headers)).role,"employees");
+ const page=await f.call("screen?area=employees",null,null,headers);
+ assert.equal(page.actor,details.name);assert.deepEqual(page.book.entries,[]);
+ for(const path of ["team","book?area=owner","book?area=orders","book?area=packing","book?area=stitching"])
+   assert.equal((await f.call(path,null,null,headers)).status,403);
+ assert.equal((await f.call("screen?area=owner",null,null,headers)).mode,"assigned");
+ assert.equal((await f.call("staff-code",null,{email,registration},headers)).status,403);
+ assert.equal((await f.call("account",null,login,headers)).status,403);
+ assert.equal((await f.call("screen?area=employees",owner,null,headers)).mode,"restricted");
+ assert.equal((await f.call("screen?area=employees",null,null,{cookie:headers.cookie+"a"})).status,403);
+ const work={id:"record",kind:"Work",date:"2026-01-01",name:"This name must not be used",workType:"Other",other:"Sleeves",pieces:23};
+ const saved=await f.call("book?area=employees",null,{revision:8,change:{type:"save",row:work}},headers);
+ assert.equal(saved.status,200);
+ const book=await f.call("book?area=owner",owner);
+ assert.equal(book.entries[0].name,details.name);
+ assert.equal(book.entries[0].pieces,23);
+ assert.equal(book.entries[0].other,"Sleeves");
+ const member=(await f.call("team",owner)).members[0];
+ assert.equal(member.totalPieces,23);
+ const wage={id:"wage",kind:"Wages",name:details.name,date:work.date,rate:12.5,pieces:23,
+    source:{id:work.id,task:"Other · Sleeves",workerId:book.entries[0].workerId}};
+ assert.equal((await f.call("book?area=owner",owner,{revision:9,change:{type:"save",row:wage}})).status,200);
+ const next=await f.call("staff-code",owner,{email,registration:member.registration});
+ assert.equal(next.status,200);
+ const again=await redeem(f,next.invite.code);
+ assert.equal(again.status,200);
+ assert.equal((await f.call("screen",null,null,headers)).status,403);
+ const latest=await f.call("book?area=employees",null,null,again.headers);
+ assert.deepEqual(latest.entries.map(e=>e.id),["record"]);
+ const ended=await f.call("account",null,{action:"logout"},again.headers);
+ assert.equal(ended.ok,true);assert.match(ended.cookie,/Max-Age=0/);
+ assert.equal((await f.call("screen",null,null,again.headers)).status,403);
+});
+
+test("wrong details, stale codes, extra role fields, foreign origins and expired codes cannot grant access",async()=>{
+ const f=fixture();await f.connected();
+ const {code,email}=await issue(f);
+ const snapshot=f.read();
+ for(const extra of [{name:"Someone Else"},{phone:"9876543210"},{role:"owner"},{area:"owner"},{email:owner.email},{code:"1234"}])
+  assert.equal((await redeem(f,code,extra)).status,400);
+ assert.equal((await redeem(f,code,{},{origin:"https://attacker.test"})).status,403);
+ assert.equal((await redeem(f,code,{},{"sec-fetch-site":"cross-site"})).status,403);
+ assert.deepEqual(f.read(),snapshot);
+ const second=await f.call("staff-code",owner,{email,registration:null});
+ assert.equal(second.status,200);
+ assert.equal((await redeem(f,code)).status,400);
+ const store=f.store;
+ const val=await store.getWithMetadata(storageKey);
+ val.data.staffCodes[0].expires=Date.now()-1;
+ await store.setJSON(storageKey,val.data,{onlyIfMatch:val.etag});
+ assert.equal((await redeem(f,second.invite.code)).status,400);
+ const third=await f.call("staff-code",owner,{email,registration:null});
+ assert.equal((await f.call("team",owner,{type:"remove",email})).status,200);
+ assert.equal((await redeem(f,third.invite.code)).status,400);
+ assert.equal(f.read().rows.profiles.length,1);
+});
+
+test("only one phone can claim a code, and revoking an assignment invalidates all access",async()=>{
+ const f=fixture();await f.connected();
+ const {code,email}=await issue(f,{member:{...addPhone.member,area:"stitching"}});
+ const attempts=await Promise.all([redeem(f,code),redeem(f,code)]);
+ assert.equal(attempts.filter(r=>r.ok).length,1);
+ const {headers}=attempts.find(r=>r.ok);
+ assert.equal((await f.call("screen",null,null,headers)).role,"stitching");
+ assert.equal((await f.call("book?area=stitching",null,null,headers)).status,200);
+ assert.equal((await f.call("book?area=employees",null,null,headers)).status,200);
+ assert.equal((await f.call("book?area=packing",null,null,headers)).status,403);
+ assert.equal((await f.call("team",owner,{type:"remove",email})).status,200);
+ assert.equal((await f.call("book?area=stitching",null,null,headers)).status,403);
+ assert.equal(f.read().staffSessions.length,0);
+});
+
+test("a deleted employee cannot reuse a pending code or old session",async()=>{
+ const f=fixture();await f.connected();const {code,email}=await issue(f);
+ const {headers}=await redeem(f,code);
+ const {registration}=(await f.call("team",owner)).members[0];
+ const pending=await f.call("staff-code",owner,{email,registration});
+ assert.equal((await f.call("team",owner,{type:"delete",email,registration,confirm:true})).status,200);
+ assert.equal((await f.call("screen",null,null,headers)).status,403);
+ assert.equal((await redeem(f,pending.invite.code)).status,400);
+ assert.equal(f.read().rows.profiles.length,1);
+});
+
+test("employee sign-in rejects an authenticated team account or a different host",async()=>{
+ const {default:fn}=await import("../functions/employee-sign-in.mjs");
+ const req=new Request(site+"/auth/employee",{method:"POST"});
+ assert.equal((await fn(req,{site:{url:site},user:owner})).status,403);
+ assert.equal((await fn(req,{site:{url:"https://other.example.test"}})).status,403);
 });
