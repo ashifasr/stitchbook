@@ -6,7 +6,7 @@ This branch contains the five web workspaces and the Android app. The shop datab
 
 ## Netlify
 
-[Open Stitchbook](https://stitchbook-unit.netlify.app/) or go directly to the [owner dashboard](https://stitchbook-unit.netlify.app/owner/). The owner signs in through Netlify. Employees use their name, phone and a one-time code from **Owner → Employee details → Assign app**. The [deployment guide](hosting/README.md) covers the build, team access and PostgreSQL storage. The previous address forwards visitors here.
+[Open Stitchbook](https://stitchbook-unit.netlify.app/) or go directly to the [owner dashboard](https://stitchbook-unit.netlify.app/owner/). The owner signs in through Netlify. Employees tap a private link to open **Daily work**. Create one in **Owner → Employee details → Assign app → Save & get link** or use **New private link** for an existing employee. Send it privately to that employee. The first browser to open the link within 24 hours gets access. The [deployment guide](hosting/README.md) covers the build, team access and PostgreSQL storage. The previous address forwards visitors here.
 
 ## Android
 
@@ -19,7 +19,7 @@ The [Android project](android/) includes a native home screen, pinned shortcuts 
 | `/orders` | Orders and fabric team | Enter orders, choose model details, track due dates and calculate fabric with wastage. |
 | `/stitching` | Stitching and finishing team | Read model details and update the production stage. |
 | `/packing` | Packing and delivery team | Check packing instructions and mark deliveries. |
-| `/employees` | Signed-in employees | Submit pieces by date and task, then edit or delete personal entries. |
+| `/employees` | Linked employees | Submit pieces by date and task, then edit or delete personal entries. |
 | `/owner` | Unit owner | Monitor production, manage stock and team access, review work and calculate wages. |
 
 The owner can monitor employee submissions from **Employee work**. Only employees can enter the personal work app. The active dashboard checks for changes every 10 seconds when no form is open.
@@ -40,7 +40,7 @@ Open [the local app](http://localhost:5173/). Use the **Owner** role with a fict
 
 ## Record a wage
 
-1. An employee saves daily work with a date, task and piece count. The app uses their signed-in name.
+1. An employee saves daily work with a date, task and piece count. The app uses the name assigned to their profile.
 2. In **Owner → Employee work**, select the date and choose **Set wage** next to the submission.
 3. Enter the rate per piece and check the total. For example, 17 pieces at ₹12.50 come to ₹212.50.
 4. Choose **Save wage**. Find the entry in **Wages** and use daily, weekly or monthly totals to review pay.

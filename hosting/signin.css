@@ -2,16 +2,17 @@
 .net-card .net-action{display:flex;margin-top:22px;min-height:50px;width:100%;text-align:center}
 .staff-switch{display:flex;align-items:center;justify-content:center;gap:8px;min-height:46px;margin-top:18px;padding-top:13px;border-top:1px solid var(--stroke);color:var(--dark);font-weight:600;text-decoration:none;font-size:.97rem}
 .staff-switch:hover{text-decoration:underline}
-.net-card .access-input{min-width:0}
-.net-card .access-input input:focus{outline:2px solid var(--teal);outline-offset:1px}
-.net-card .account-tabs button{min-height:46px}
-.net-card .remember-line{margin:0}
-.staff-invite{text-align:center}
-.staff-invite .invite-label{color:var(--muted);font-weight:540;margin-bottom:6px}
-.staff-invite .invite-number{font:650 clamp(1.4rem,6.7vw,2.1rem)/1.4 ui-monospace,monospace;display:block;white-space:nowrap;letter-spacing:.035em;background:#ecfaf7;color:#006459;border:1px solid #b9e3db;border-radius:12px;padding:17px 4px;user-select:all}
+.link-steps,.link-notice{padding:16px;display:grid;gap:12px;background:#effaf7;border:1px solid #c8e6e0;border-radius:14px;color:#204c49;font-size:.95rem;line-height:1.5}
+.link-steps{margin-top:20px}
+.link-steps p{display:flex;gap:12px;align-items:flex-start}
+.link-steps svg,.link-notice svg{flex:none;color:var(--teal)}
+.link-steps svg{margin-top:1px}
+.link-notice{justify-items:center;gap:8px}
+.staff-invite{text-align:center;overflow-wrap:anywhere}
+.staff-invite input[readonly]{width:100%;user-select:all}
 .staff-invite .primary,.staff-invite .secondary,.staff .invite-button{min-height:48px;gap:8px}
 .staff-invite .hint{line-height:1.5}
 .staff .invite-button{margin-top:12px;color:var(--dark);background:#effaf7;border-color:#c8e6e0;width:100%}
 .staff .invite-setup{margin:12px 0 0;font-size:.92rem}
 .staff .member{overflow-wrap:anywhere}
-@media (max-width:370px){.access-page .secure-note{font-size:.79rem;gap:4px}.net-card .switch button{padding-inline:8px}.staff-invite .invite-number{letter-spacing:0}}
+@media (max-width:370px){.access-page .secure-note{font-size:.79rem;gap:4px}}

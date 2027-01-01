@@ -4,9 +4,9 @@ import {Check,Download,Pencil,Plus,Search,Trash2,UsersRound} from "lucide-react"
 import {Modal,download} from "./forms";
 import {blankContact,csvTable,date,key,money,num,rowSchema,workerDirectory,type Book,type Contact,type Worker,type WorkerSummary} from "./model";
 
-export function ContactFields({contact,set,busy,forSignup=false}:{contact:Contact,set:(v:Contact)=>void,busy:boolean,forSignup?:boolean}){
+export function ContactFields({contact,set,busy,requirePhone=false}:{contact:Contact,set:(v:Contact)=>void,busy:boolean,requirePhone?:boolean}){
  return <>
-  <label>{forSignup?"Phone number for sign-up":"Contact phone"}<input type="tel" required={forSignup} placeholder={forSignup?"Employee’s phone number":"Phone number (optional)"} maxLength={32} autoComplete="off" value={contact.phone} disabled={busy} onChange={e=>set({...contact,phone:e.target.value})}/></label>
+  <label>{requirePhone?"Employee phone":"Contact phone"}<input type="tel" required={requirePhone} placeholder={requirePhone?"Employee’s phone number":"Phone number (optional)"} maxLength={32} autoComplete="off" value={contact.phone} disabled={busy} onChange={e=>set({...contact,phone:e.target.value})}/></label>
   <div className="pair">
    <label>Job or section<input type="text" placeholder="e.g. Tailor" maxLength={80} value={contact.job} disabled={busy} onChange={e=>set({...contact,job:e.target.value})}/></label>
    <label>Joining date<input type="date" min="1000-01-01" max="9999-12-31" value={contact.joined} disabled={busy} onChange={e=>set({...contact,joined:e.target.value})}/></label>

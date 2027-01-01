@@ -1,5 +1,5 @@
 import {randomUUID} from "node:crypto";
-import {sessionDigest,employeeFromSession,issueCode,pruneAccess,redeemCode,clearEmployeeCookie} from "./employee-access.mjs";
+import {sessionDigest,employeeFromSession,issueLink,pruneAccess,redeemLink,clearEmployeeCookie} from "./employee-access.mjs";
 import {openDatabase,inRequest} from "./runtime.mjs";
 import {currentAccount,readBook} from "../db/book";
 import {activeAccess} from "../db/accounts";
@@ -10,12 +10,12 @@ import * as account from "../app/api/account/route";
 import * as team from "../app/api/team/route";
 
 export const storageKey="unit-v1";
-export const employeeAccess=(request,dependencies)=>redeemCode(request,{...dependencies,storageKey});
+export const employeeAccess=(request,dependencies)=>redeemLink(request,{...dependencies,storageKey});
 const routes={book,account,team};
-const loginRequired=()=>json({signIn:true,error:"Please sign in to Stitchbook."},403);
+const loginRequired=()=>json({signIn:true,error:"Open Stitchbook to continue."},403);
 const json=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
 const fail=(status,error)=>json({error},status);
-const denied=()=>fail(403,"Sign in with your assigned Stitchbook account.");
+const denied=()=>fail(403,"You do not have access to this page.");
 const stale=()=>fail(409,"Someone else saved first. Refresh the page and try again.");
 const waiting=()=>fail(503,"The shop is temporarily unavailable. Try again in a moment.");
 export function validateSnapshot(rows){
@@ -44,7 +44,7 @@ async function screen(request){
 
 async function handle(request,{store,verifiedUser,polls}){
   const url=new URL(request.url),method=request.method;
-  const endpoint=url.pathname.match(/^\/api\/(screen|account|book|team|staff-code)\/?$/)?.[1];
+  const endpoint=url.pathname.match(/^\/api\/(screen|account|book|team|staff-link)\/?$/)?.[1];
   if(!endpoint)return fail(404,"Not found");
   if(method==="POST"){
     if(request.headers.get("content-type")?.split(";")[0]!=="application/json" ||
@@ -53,13 +53,13 @@ async function handle(request,{store,verifiedUser,polls}){
     if(Number(request.headers.get("content-length"))>4500000)return fail(413,"That file is too large.");
 
   }else if(method!=="GET")return fail(405,"Unsupported method.");
-  if(endpoint==="screen"?method!=="GET":endpoint==="staff-code"?method!=="POST":!routes[endpoint]?.[method])return fail(405,"Unsupported method.");
+  if(endpoint==="screen"?method!=="GET":endpoint==="staff-link"?method!=="POST":!routes[endpoint]?.[method])return fail(405,"Unsupported method.");
   const user=await verifiedUser();
   // A team identity always takes precedence, even if an employee cookie exists.
   if(user&&(!user.id||user.team!==true))return denied();
   const session=user?null:sessionDigest(request);
   if(!user&&!session)return loginRequired();
-  if(!user&&(endpoint==="team"||endpoint==="staff-code"))return denied();
+  if(!user&&(endpoint==="team"||endpoint==="staff-link"))return denied();
   const requested=url.searchParams.get("revision");
   const poll=method==="GET"&&endpoint==="book"&&requested!==null?
     await polls?.begin(user||{id:session},url.searchParams.get("area"),requested):null;
@@ -88,7 +88,7 @@ async function handle(request,{store,verifiedUser,polls}){
     ({email,subject}=staff);
   }
   const identity={owner,email,subject};
-  if((endpoint==="team"||endpoint==="staff-code")&&subject!==owner)return denied();
+  if((endpoint==="team"||endpoint==="staff-link")&&subject!==owner)return denied();
   const database=openDatabase(rows);
   try{
     let body=null;
@@ -96,6 +96,7 @@ async function handle(request,{store,verifiedUser,polls}){
       body=await request.clone().json().catch(()=>null);
       if(!body||typeof body!=="object")return fail(400,"Check your details and try again.");
       if(endpoint==="account"&&!user&&!["delete","logout"].includes(body.action))return denied();
+      if(endpoint==="team"&&body.issueCode===true)return fail(409,"Refresh Stitchbook to create a private link.");
       // A phone-only employee uses an opaque directory key, never their phone
       // as an address. It is not an email login or a privileged identity.
       if(endpoint==="team"&&body.type==="add"&&body.member?.email===""&&body.registration===null){
@@ -107,7 +108,7 @@ async function handle(request,{store,verifiedUser,polls}){
     }
     const res=await inRequest(database.db,identity,async()=>{
       if(endpoint==="screen")return screen(request);
-      if(endpoint==="staff-code")return issueCode(database,identity,data,body);
+      if(endpoint==="staff-link")return issueLink(database,identity,data,body);
       if(endpoint==="account"&&subject!==owner&&!rows.staff.some(m=>m.email===email))return denied();
       return routes[endpoint][method](request);
     });
@@ -120,8 +121,8 @@ async function handle(request,{store,verifiedUser,polls}){
     if(endpoint==="team"||endpoint==="account"){
       const changed=endpoint==="team"?body.member?.email??body.email:email;
       pruneAccess(data,rows,changed);
-      if(endpoint==="team"&&body.type==="add"&&body.issueCode===true){
-        response=await issueCode(database,identity,data,{email:body.member.email.trim().toLowerCase(),registration:body.registration});
+      if(endpoint==="team"&&body.type==="add"&&body.issueLink===true){
+        response=await issueLink(database,identity,data,{email:body.member.email.trim().toLowerCase(),registration:body.registration});
         if(!response.ok)return response;
       }
       if(endpoint==="account"&&!user)response.headers.set("Set-Cookie",clearEmployeeCookie());

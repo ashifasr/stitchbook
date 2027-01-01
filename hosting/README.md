@@ -1,21 +1,21 @@
 # Private Stitchbook on Netlify
 
-This is the production build for [Stitchbook](https://stitchbook-unit.netlify.app). The repository's `netlify` branch publishes the five workspaces. The root `netlify.toml` runs from the repository root to include the production schema, then builds `hosting/`. Only the built `hosting/site/` directory contains website assets. Netlify Functions handle the workspace API and employee sign-in separately.
+This is the production build for [Stitchbook](https://stitchbook-unit.netlify.app). The repository's `netlify` branch publishes the five workspaces. The root `netlify.toml` runs from the repository root to include the production schema, then builds `hosting/`. Only the built `hosting/site/` directory contains website assets. Netlify Functions handle the workspace API and employee links separately.
 
 Keep the Netlify base directory at the repository root and leave the package directory blank. An old package override pointing at `hosting/` can prevent the deploy from collecting migrations. The production branch is `netlify`. A new deployment keeps the saved shop in place.
 
-## Sign-in
+## Access
 
-The sign-in form is reachable without a Netlify account. The API keeps all shop information private. Enabling a site-wide Netlify team login would block employees from reaching the form. Never give staff the owner’s Netlify credentials.
+Open [Owner](https://stitchbook-unit.netlify.app/owner/), choose **Continue with Netlify** and use the account linked to the original shop. If prompted, confirm the name and phone on the owner profile. Only the verified owner can assign access and create links. Enabling site-wide Netlify team protection would prevent employees from opening their links.
 
-**Owner** — Open [Owner](https://stitchbook-unit.netlify.app/owner/), choose **Sign in with Netlify** and use the account linked to the original shop. If prompted, enter the name and phone on your Stitchbook profile. Only the authenticated owner can assign access or create codes.
+1. In **Employee details**, choose **Assign app**. Enter the employee’s name and phone number. Select **Employees** for daily work alone, or choose a department to also allow that production work.
+2. Choose **Save & get link**. Use **Share link** or **Copy link** and send it privately to this employee. Anyone with the unused link can claim it. The link works once and expires in 24 hours.
+3. The employee taps the link in their regular browser. It opens **Daily work** directly. They can return to [Employees](https://stitchbook-unit.netlify.app/employees/) in that browser, or use **My team** for an assigned department.
+4. Use **New private link** for an existing employee, a lost phone or a change of browser. This replaces any unused link immediately. Opening the new link disconnects the old browser. To stop access immediately, choose **Edit details → Remove access**. Restoring an assignment, changing the phone number or changing the app requires a fresh link.
 
-1. In **Employee details**, choose **Assign app**. Enter the employee’s name and phone number. Select **Employees** for daily work alone, or choose a department to allow that production work as well.
-2. Select **Save & get code** and give the 12 digits to that employee privately. Codes expire after 24 hours and work once. You can generate a replacement with **New one-time code**. This immediately cancels the previous unused code.
-3. On their own phone, the employee opens [Employees](https://stitchbook-unit.netlify.app/employees/) and enters the assigned name, phone number and code. They can also start from the home page. The owner gives the employee the code directly. Stitchbook does not send an SMS.
-4. For a new device or after logout, issue a new code for the same employee. Redeeming it ends their previous employee session. Removing the assignment or deleting the account revokes access. Changing the assigned app or phone number requires a fresh code. Existing work and wages remain linked to the employee.
+Existing employee sessions and past work and wages continue to use the same records. Unused numeric codes have been retired. The owner can review daily work and set wages. Owner accounts cannot use employee links.
 
-A secure, HTTP-only cookie remembers the device for up to one year. Only hashes of active codes and session tokens are stored in the private workspace. The employee sign-in endpoint limits attempts and checks the saved name and phone. App access comes from the owner’s saved assignment. Codes cannot log the owner in. The owner can review employee submissions but cannot enter the employee app.
+A secure, HTTP-only cookie remembers a browser for up to a year. The link puts a random secret in a URL fragment. The employee page clears the fragment and submits the secret in a same-origin POST. The database keeps only hashes of invitations and sessions. The server checks the current assignment and saves the employee profile, consumed invitation and session in one conditional update.
 
 ## Records and testing
 
